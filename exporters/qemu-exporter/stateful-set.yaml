@@ -39,7 +39,7 @@ spec:
 
       initContainers:
         - name: jumpstarter-init
-          image: ghcr.io/rhadp-examples/rhas-exporter:latest
+          image: ghcr.io/rhadp/qemu-exporter:latest
           imagePullPolicy: Always
           env:
             - name: JMP_NAMESPACE

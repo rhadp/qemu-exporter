@@ -12,7 +12,7 @@ spec:
   revisionHistoryLimit: 3
   source:
     path: exporters/qemu-metal-exporter
-    repoURL: "https://github.com/rhadp-examples/rhas-starter"
+    repoURL: "https://github.com/rhadp/qemu-exporter"
     targetRevision: "main"
   destination:
     namespace: "auto-exporters"
