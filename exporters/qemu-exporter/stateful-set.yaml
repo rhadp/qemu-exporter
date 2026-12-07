@@ -83,7 +83,7 @@ spec:
 
       containers:
         - name: jumpstarter-exporter
-          image: ghcr.io/rhadp-examples/rhas-exporter:latest
+          image: ghcr.io/rhadp/qemu-exporter:latest
           imagePullPolicy: Always
           resources:
             limits:
