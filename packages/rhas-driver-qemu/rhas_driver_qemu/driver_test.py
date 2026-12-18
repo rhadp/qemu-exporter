@@ -6,10 +6,11 @@ from rhas_driver_qemu.driver import Qemu
 
 @pytest.fixture
 def host(monkeypatch):
-    """Fake an aarch64 host; tests set which binaries exist and whether /dev/kvm is usable."""
-    state = {"kvm": False, "files": set(), "path": set()}
+    """Fake a Linux aarch64 host; tests set the OS, which binaries exist and whether /dev/kvm is usable."""
+    state = {"system": "Linux", "machine": "aarch64", "kvm": False, "files": set(), "path": set()}
 
-    monkeypatch.setattr(driver.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(driver.platform, "machine", lambda: state["machine"])
+    monkeypatch.setattr(driver.platform, "system", lambda: state["system"])
     monkeypatch.setattr(
         driver.os, "access", lambda p, mode: state["kvm"] if p == "/dev/kvm" else False
     )
@@ -69,10 +70,41 @@ def test_sidecar_assumes_qemu_kvm_with_kvm(host, tmp_path):
     assert select(launcher_socket=str(tmp_path / "launcher.sock")) == ("/usr/libexec/qemu-kvm", "kvm")
 
 
+@pytest.fixture
+def mac(host):
+    """Fake an Apple Silicon Mac, which reports its arch as arm64."""
+    host["system"] = "Darwin"
+    host["machine"] = "arm64"
+    return host
+
+
+def test_mac_uses_qemu_system_with_hvf(mac):
+    mac["path"] = {"qemu-system-aarch64"}
+    assert select() == ("qemu-system-aarch64", "hvf")
+
+
+def test_mac_default_arch_is_aarch64(mac):
+    mac["path"] = {"qemu-system-aarch64"}
+    qemu = Qemu()
+    assert qemu.arch == "aarch64"
+    assert qemu.children["power"]._select_qemu() == ("qemu-system-aarch64", "hvf")
+
+
+def test_mac_foreign_arch_uses_tcg(mac):
+    mac["path"] = {"qemu-system-aarch64", "qemu-system-x86_64"}
+    assert Qemu(arch="x86_64").children["power"]._select_qemu() == ("qemu-system-x86_64", None)
+
+
+def test_mac_without_qemu_system_raises_clear_error(mac):
+    with pytest.raises(RuntimeError, match="qemu-system-aarch64 is not installed"):
+        select()
+
+
 @pytest.mark.parametrize(
     "arch, accel, expected",
     [
         ("aarch64", "kvm", "host"),
+        ("aarch64", "hvf", "host"),
         ("aarch64", "tcg", "max,pauth-impdef=on"),
         ("aarch64", None, "max,pauth-impdef=on"),
         ("x86_64", "kvm", "host"),

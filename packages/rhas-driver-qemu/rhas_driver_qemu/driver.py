@@ -30,6 +30,12 @@ from jumpstarter.driver import Driver, FlasherInterface, export
 from jumpstarter.streams.encoding import AutoDecompressIterator
 
 
+def _host_arch() -> str:
+    """The host's arch in QEMU's naming: macOS reports Apple Silicon as ``arm64``."""
+    machine = platform.machine()
+    return {"arm64": "aarch64", "amd64": "x86_64"}.get(machine.lower(), machine)
+
+
 def _vsock_available(socket_path: str = "/dev/vhost-vsock") -> bool:
     if platform.system() != "Linux":
         return False
@@ -206,7 +212,7 @@ class QemuFlasher(FlasherInterface, Driver):
 class QemuPower(PowerInterface, Driver):
     parent: Qemu
 
-    def _select_qemu(self) -> tuple[str, Literal["kvm", "tcg"] | None]:
+    def _select_qemu(self) -> tuple[str, Literal["kvm", "hvf", "tcg"] | None]:
         """Pick the QEMU binary and the accelerator to pass with ``-accel``.
 
         Returns ``(binary, accel)``, where ``accel`` is ``None`` when QEMU
@@ -214,10 +220,12 @@ class QemuPower(PowerInterface, Driver):
 
         1. Sidecar mode: the runtime container is assumed to have KVM and
            qemu-kvm.
-        2. Native arch with a usable ``/dev/kvm`` (bare metal): qemu-kvm
+        2. macOS, native arch, ``qemu-system-<arch>`` installed: use it
+           with Apple's Hypervisor.framework (HVF).
+        3. Native arch with a usable ``/dev/kvm`` (bare metal): qemu-kvm
            with KVM.
-        3. No KVM, but ``qemu-system-<arch>`` is installed: use it (TCG).
-        4. No KVM, native arch, only qemu-kvm installed (RHEL/CentOS ship no
+        4. No KVM, but ``qemu-system-<arch>`` is installed: use it (TCG).
+        5. No KVM, native arch, only qemu-kvm installed (RHEL/CentOS ship no
            ``qemu-system-*``, e.g. a non-metal cloud node without nested
            virtualization): qemu-kvm with TCG emulation.
         """
@@ -226,7 +234,12 @@ class QemuPower(PowerInterface, Driver):
         if self.parent.launcher_socket:
             return "/usr/libexec/qemu-kvm", "kvm"
 
-        native = arch == platform.machine()
+        native = arch == _host_arch()
+        qemu_system = f"qemu-system-{arch}"
+
+        if native and platform.system() == "Darwin" and shutil.which(qemu_system):
+            return qemu_system, "hvf"
+
         qemu_kvm = next(
             (p for p in ("/usr/libexec/qemu-kvm", "/usr/bin/qemu-kvm") if Path(p).exists()),
             shutil.which("qemu-kvm"),
@@ -235,7 +248,6 @@ class QemuPower(PowerInterface, Driver):
         if native and os.access("/dev/kvm", os.R_OK | os.W_OK):
             return qemu_kvm or "qemu-kvm", "kvm"
 
-        qemu_system = f"qemu-system-{arch}"
         if shutil.which(qemu_system):
             return qemu_system, None
 
@@ -247,13 +259,13 @@ class QemuPower(PowerInterface, Driver):
             return qemu_kvm, "tcg"
 
         raise RuntimeError(
-            f"no usable QEMU for arch {arch!r} on a {platform.machine()!r} host: "
+            f"no usable QEMU for arch {arch!r} on a {_host_arch()!r} host: "
             f"/dev/kvm is not available and {qemu_system} is not installed"
         )
 
-    def _default_cpu(self, accel: Literal["kvm", "tcg"] | None) -> str | None:
+    def _default_cpu(self, accel: Literal["kvm", "hvf", "tcg"] | None) -> str | None:
         """CPU model to use when the config does not set ``cpu``."""
-        if accel == "kvm":
+        if accel in ("kvm", "hvf"):
             return "host"
 
         match self.parent.arch:
@@ -576,7 +588,7 @@ class Qemu(Driver):
 
     driver_type = "composite"
 
-    arch: str = field(default_factory=platform.machine)
+    arch: str = field(default_factory=_host_arch)
     cpu: str | None = None
 
     smp: int = 2
