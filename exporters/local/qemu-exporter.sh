@@ -56,13 +56,31 @@ check_host() {
   command -v qemu-img >/dev/null || die "qemu-img not found: brew install qemu"
   command -v xorriso >/dev/null || command -v mkisofs >/dev/null || command -v genisoimage >/dev/null ||
     die "no ISO tool for the cloud-init disk: brew install xorriso"
+
+  # before anything touches the cluster, so a missing file never leaves a
+  # half-made registration behind
+  find_firmware
 }
 
-firmware_dir() {
-  local dir=${QEMU_FIRMWARE_DIR:-$(dirname "$(command -v qemu-system-aarch64)")/../share/qemu}
-  [ -f "$dir/edk2-aarch64-code.fd" ] && [ -f "$dir/edk2-arm-vars.fd" ] ||
-    die "UEFI firmware (edk2-aarch64-code.fd, edk2-arm-vars.fd) not found in $dir; set QEMU_FIRMWARE_DIR"
-  (cd "$dir" && pwd)
+# Sets FW_CODE and FW_VARS to the EDK2 UEFI image and its NVRAM template.
+# The dir is kept as <prefix>/share/qemu, not resolved into the versioned
+# Cellar path. QEMU 11.2 renamed the template from edk2-arm-vars.fd to
+# edk2-aarch64-vars.fd, so either name is accepted.
+find_firmware() {
+  local want=${QEMU_FIRMWARE_DIR:-$(dirname "$(command -v qemu-system-aarch64)")/../share/qemu} dir
+  dir=$(cd "$want" 2>/dev/null && pwd) || die "QEMU data dir $want not found; set QEMU_FIRMWARE_DIR"
+
+  FW_CODE=$dir/edk2-aarch64-code.fd
+  [ -f "$FW_CODE" ] || die "UEFI firmware edk2-aarch64-code.fd not found in $dir; set QEMU_FIRMWARE_DIR"
+
+  local vars
+  for vars in edk2-aarch64-vars.fd edk2-arm-vars.fd; do
+    if [ -f "$dir/$vars" ]; then
+      FW_VARS=$dir/$vars
+      return
+    fi
+  done
+  die "UEFI NVRAM template (edk2-aarch64-vars.fd or edk2-arm-vars.fd) not found in $dir; set QEMU_FIRMWARE_DIR"
 }
 
 cmd_setup() {
@@ -116,8 +134,7 @@ require_cluster() {
 # StatefulSet, with macOS firmware paths. Without ENDPOINT/TOKEN it is a
 # local-only config for `jmp shell --exporter-config`.
 write_config() {
-  local file=$1 endpoint=${2:-} token=${3:-} fw
-  fw=$(firmware_dir)
+  local file=$1 endpoint=${2:-} token=${3:-}
 
   (
     umask 077
@@ -153,8 +170,8 @@ export:
       mem: $QEMU_MEM
       arch: aarch64
       default_partitions:
-        OVMF_CODE.fd: $fw/edk2-aarch64-code.fd
-        OVMF_VARS.fd: $fw/edk2-arm-vars.fd
+        OVMF_CODE.fd: $FW_CODE
+        OVMF_VARS.fd: $FW_VARS
       hostfwd:
         ssh:
           hostport: $SSH_PORT

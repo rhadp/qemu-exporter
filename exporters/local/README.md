@@ -18,7 +18,8 @@ brew install qemu xorriso uv openshift-cli
 ```
 
 - `qemu` provides `qemu-system-aarch64`, `qemu-img` and the EDK2 UEFI firmware
-  (`share/qemu/edk2-aarch64-code.fd`, `edk2-arm-vars.fd`).
+  (`share/qemu/edk2-aarch64-code.fd`, and `edk2-aarch64-vars.fd`, named
+  `edk2-arm-vars.fd` before QEMU 11.2).
 - `xorriso` builds the cloud-init disk (`mkisofs` or `genisoimage` also work).
 - `uv` builds the venv; `oc` is needed only to register with a cluster.
 
