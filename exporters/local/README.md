@@ -108,6 +108,11 @@ To run several exporters on one Mac, give each its own `EXPORTER_NAME` and
 
 - **Accelerator:** HVF on the Mac; KVM or TCG in the pod. A guest of another
   arch (e.g. `x86_64`) still runs under TCG.
+- **DNS resolver:** the script sets `GRPC_DNS_RESOLVER=native`. `jmp run`
+  serves from a forked child process, and on macOS gRPC's default c-ares
+  resolver fails there with "Could not contact DNS servers", so the exporter
+  never reaches the controller. Run `jmp` by hand on a Mac only with that
+  variable set.
 - **No vsock:** `vhost-vsock` is Linux-only. Nothing changes for clients:
   `j qemu ssh` uses the forwarded port, as it does with the cluster config.
 - **No TPM by default:** same as the cluster config. For `tpm: true`, also

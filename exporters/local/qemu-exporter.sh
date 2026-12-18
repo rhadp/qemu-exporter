@@ -123,6 +123,12 @@ cmd_setup() {
 require_venv() {
   [ -x "$VENV/bin/jmp" ] || die "no venv at $VENV: run '$0 setup' first"
   export PATH="$VENV/bin:$PATH"
+
+  # `jmp run` serves from a forked child (os.fork without exec). On macOS
+  # gRPC's default c-ares resolver cannot reach a DNS server in that child
+  # ("Could not contact DNS servers"); the native resolver (getaddrinfo, the
+  # macOS system resolver) works there.
+  export GRPC_DNS_RESOLVER=${GRPC_DNS_RESOLVER:-native}
 }
 
 require_cluster() {
